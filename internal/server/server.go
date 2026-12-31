@@ -222,6 +222,7 @@ func (s *Server) registerWithCore(ctx context.Context) error {
 		Offers:    linkOffers,
 		Portable:  portable,
 		Uses:      append(linkUses(), core.InferenceUse()),
+		Services:  []core.ServiceUse{core.MeetingServiceUse("Create video call links for bookings on your meeting server")},
 	}
 	if s.cfg.BaseURL != "" {
 		m.OIDC = &core.OIDCRequest{RedirectURIs: []string{s.oidcCallbackURL()}}

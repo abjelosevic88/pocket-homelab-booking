@@ -2,16 +2,16 @@ package server
 
 import (
 	"context"
-	"crypto/rand"
 	"database/sql"
-	"encoding/hex"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 	"time"
 
 	"github.com/abjelosevic88/pocket-homelab-booking/internal/avail"
 	"github.com/abjelosevic88/pocket-homelab-booking/internal/store"
+	core "github.com/abjelosevic88/pocket-homelab-core/sdk"
 )
 
 // ---- making, moving and calling off bookings ----
@@ -44,23 +44,21 @@ type bookReq struct {
 	Status    string // "" = by the page's rule
 }
 
-// jitsiRoom is a fresh video room for one booking.
-func jitsiRoom(title string) string {
-	var b [6]byte
-	_, _ = rand.Read(b[:])
-	slug := strings.Map(func(r rune) rune {
-		switch {
-		case r >= 'a' && r <= 'z', r >= '0' && r <= '9':
-			return r
-		case r >= 'A' && r <= 'Z':
-			return r + 32
+// meetingRoom builds a fresh hard-to-guess video room URL using Pocket Core's
+// Video meetings service (Services → Video meetings) or MEETING_BASE_URL.
+func (s *Server) meetingRoom(ctx context.Context, userID int64, title string) string {
+	base := ""
+	if s.core.Configured() {
+		if u, err := s.store.GetUser(ctx, userID); err == nil {
+			if m, err := s.core.MeetingURLFor(ctx, u.Email); err == nil {
+				base = core.NormalizeMeetingBase(m)
+			}
 		}
-		return -1
-	}, title)
-	if len(slug) > 24 {
-		slug = slug[:24]
 	}
-	return "https://meet.jit.si/Pocket" + slug + hex.EncodeToString(b[:])
+	if base == "" {
+		base = core.NormalizeMeetingBase(os.Getenv("MEETING_BASE_URL"))
+	}
+	return core.NewMeetingURL(base, title)
 }
 
 // book checks the time and stores the booking, then does what follows.
@@ -92,7 +90,7 @@ func (s *Server) book(ctx context.Context, rq bookReq) (*store.Booking, error) {
 		Language: firstNonEmpty(rq.Language, t.Language, "en"), IPHash: rq.IPHash, ClientKey: rq.ClientKey, OwnerNote: rq.Note}
 	switch t.LocationKind {
 	case "video":
-		b.MeetingURL = jitsiRoom(t.Title)
+		b.MeetingURL = s.meetingRoom(ctx, t.UserID, t.Title)
 	case "link":
 		b.MeetingURL = t.Location
 	case "phone_in", "place":
